@@ -1,0 +1,38 @@
+{
+  "name": "pursuit",
+  "version": "1.1.0",
+  "private": true,
+  "scripts": {
+    "build:private": "node scripts/private.mjs",
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
+    "test": "playwright test",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5",
+    "@radix-ui/react-slot": "^1",
+    "@tailwindcss/postcss": "^4",
+    "@xyflow/react": "^12",
+    "class-variance-authority": "^0.7",
+    "docx": "^9",
+    "lucide-react": "^0.577.0",
+    "mammoth": "^1",
+    "motion": "^12",
+    "next": "^16.1.6",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "recharts": "^3",
+    "tailwindcss": "^4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "prettier": "^3",
+    "tsx": "^4",
+    "typescript": "~5.9.3"
+  }
+}

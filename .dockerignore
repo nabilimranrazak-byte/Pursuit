@@ -1,0 +1,12 @@
+*
+!app/
+!app/**
+!lib/
+!lib/**
+!backend/
+!backend/*.py
+!backend/requirements.txt
+!*.mjs
+!tsconfig.json
+!package*.json
+backend/__pycache__/
