@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "./preferences";
 import { defaults, match, parse, tailor, verified, Job } from "../lib/engine";
 const p = {
   ...defaults,

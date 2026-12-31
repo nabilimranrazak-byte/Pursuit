@@ -23,6 +23,7 @@ client_secret*.json
 *.eml
 *.db
 *.db-*
+jobs_found.csv
 *.key
 *.pfx
 *.p12

@@ -1,3 +1,5 @@
+import roleAliases from "./roles.json";
+
 export const stages = [
   "Discovered",
   "Saved",
@@ -61,6 +63,7 @@ export type Job = {
   review?: boolean;
   appliedVersion?: number;
   partial?: boolean;
+  discovery?: { confidence: number; summary: string };
   evidenceUrl?: string;
   origin?: string;
   received?: number;
@@ -94,6 +97,7 @@ export const defaults = {
 export type Profile = typeof defaults;
 export type ScanProgress = { step?: number; total?: number; label?: string };
 export type State = {
+  adaptive?: boolean;
   agent?: {
     enabled: boolean;
     dirty?: boolean;
@@ -234,7 +238,90 @@ export function inArea(city: string, target: string) {
     );
   });
 }
-export function match(j: Job, p: Profile, jobs: Job[] = []) {
+const aliases = new Map(Object.entries(roleAliases));
+const rolePattern = new RegExp(
+  "\\b(?:" + [...aliases.keys()].join("|") + ")\\b",
+  "g",
+);
+export function roleText(title: string) {
+  return title
+    .toLowerCase()
+    .replace(/[\s-]+/g, " ")
+    .replace(rolePattern, (term) => aliases.get(term)!)
+    .replace(
+      /\b(software developer|software engineer|web developer|frontend developer|backend developer) junior\b/g,
+      "junior $1",
+    );
+}
+export function titleMatches(title: string, target: string) {
+  return has(roleText(title), roleText(target));
+}
+
+function roleKey(title: string) {
+  return tokens(
+    roleText(title).replace(
+      /\b(junior|graduate|fresh|entry level|associate)\b/g,
+      "",
+    ),
+  ).join(" ");
+}
+
+/** Rebuild from current choices so undoing a vote or save removes its effect. */
+export function learnPreferences(jobs: Job[], p: Profile, enabled = true) {
+  const history = (enabled ? jobs : [])
+    .filter((v) => v.vote || v.stage > 0)
+    .map((v) => ({
+      id: v.id,
+      role: roleKey(v.title),
+      company: v.company.trim().toLowerCase(),
+      skills: new Set(skills(v, p).map((s) => s.toLowerCase())),
+      // Explicit feedback overrides stage. An employer rejection is a weak outcome.
+      points: v.vote ? 4 * v.vote : [0, 1, 2, 3, 3, 4, 4, -1][v.stage] || 0,
+      label: v.vote ? (v.vote > 0 ? "Good fit" : "Poor fit") : stages[v.stage],
+    }));
+  return (j: Job, need: string[]) => {
+    const role = roleKey(j.title);
+    const company = j.company.trim().toLowerCase();
+    let total = 0;
+    const evidence: { points: number; reason: string }[] = [];
+    for (const prior of history) {
+      if (prior.id === j.id) continue;
+      const sameRole = role && role !== "verify role" && role === prior.role;
+      const sameEmployer =
+        company && company !== "verify employer" && company === prior.company;
+      if (!sameRole && prior.label === "Rejected") continue;
+      const shared = sameRole
+        ? []
+        : need.filter((x) => prior.skills.has(x.toLowerCase()));
+      const reason = sameRole
+        ? "similar title"
+        : shared.length >= 2
+          ? shared.slice(0, 2).join(" and ")
+          : sameEmployer
+            ? "same employer"
+            : "";
+      if (!reason) continue;
+      const points = sameRole
+        ? prior.points
+        : Math.sign(prior.points) *
+          (shared.length >= 2 ? Math.ceil(Math.abs(prior.points) / 2) : 1);
+      total += points;
+      evidence.push({ points, reason: prior.label + " · " + reason });
+    }
+    return {
+      boost: Math.max(-9, Math.min(9, total)),
+      reasons: evidence
+        .sort((a, b) => Math.abs(b.points) - Math.abs(a.points))
+        .slice(0, 3),
+    };
+  };
+}
+
+export function match(
+  j: Job,
+  p: Profile,
+  feedback: Job[] | ReturnType<typeof learnPreferences> = [],
+) {
   let need = skills(j, p),
     missing = need.filter((s) => !has(p.resume, s)),
     yrs = j.body.match(
@@ -243,12 +330,14 @@ export function match(j: Job, p: Profile, jobs: Job[] = []) {
     degree = j.body.match(/bachelor|degree|ijazah|diploma|master\b/i),
     role = p.role
       .split(",")
-      .map(tokens)
+      .map((title) => tokens(roleText(title)))
       .filter((a) => a.length),
     goal = role.length
       ? Math.max(
           ...role.map(
-            (r) => (100 * r.filter((x) => has(j.title, x)).length) / r.length,
+            (r) =>
+              (100 * r.filter((x) => has(roleText(j.title), x)).length) /
+              r.length,
           ),
         )
       : null;
@@ -258,7 +347,7 @@ export function match(j: Job, p: Profile, jobs: Job[] = []) {
       ? Math.min(100, (p.years / Math.max(1, +yrs[1])) * 100)
       : null,
     degree
-      ? /degree|bachelor|diploma|master\b/i.test(p.resume)
+      ? /degree|bachelor|diploma|ijazah|master\b/i.test(p.resume)
         ? 100
         : null
       : null,
@@ -274,25 +363,11 @@ export function match(j: Job, p: Profile, jobs: Job[] = []) {
       ? Math.round(50 * j.similarity + (goal || 0) / 2)
       : goal,
   ];
-  const relevant = jobs.filter(
-    (v) =>
-      v.company === j.company ||
-      v.title === j.title ||
-      v.title === j.title.split(" · ")[0],
-  );
-  const boost = relevant.reduce((sum, v) => {
-    if (
-      (v.company !== j.company || j.company === "Verify employer") &&
-      v.title !== j.title
-    )
-      return sum;
-    const response =
-      v.id !== j.id && v.title === j.title && v.company !== "Verify employer"
-        ? [0, 0, 0, 0, 1, 2, 2, -1][v.stage] || 0
-        : 0;
-    return sum + (v.vote || 0) * 3 + response;
-  }, 0);
-  let score = Math.max(
+  const model = Array.isArray(feedback)
+    ? learnPreferences(feedback, p)
+    : feedback;
+  const { boost, reasons } = model(j, need);
+  const baseScore = Math.max(
     0,
     Math.min(
       100,
@@ -302,9 +377,10 @@ export function match(j: Job, p: Profile, jobs: Job[] = []) {
             1,
             p.weights.reduce((a, b) => a + b, 0),
           ),
-      ) + Math.max(-9, Math.min(9, boost)),
+      ),
     ),
   );
+  const score = Math.max(0, Math.min(100, baseScore + boost));
   let blocks: string[] = [];
   if (
     /must have|mandatory|required to|certification|work permit|visa required/i.test(
@@ -362,7 +438,9 @@ export function match(j: Job, p: Profile, jobs: Job[] = []) {
   if (degree && parts[2] !== 100) blocks.push("Check education");
   return {
     ...j,
-    preference: Math.max(-9, Math.min(9, boost)),
+    baseScore,
+    preference: score - baseScore,
+    reasons,
     need,
     missing,
     score,
@@ -448,7 +526,7 @@ export function parse(body: string) {
             /salary|gaji/i.test(line)),
       ) || "";
   const amount = income.match(
-    /\bRM\s*([\d,]+(?:\.\d+)?)(k)?(?:\s*(?:–|—|-|to)\s*(?:RM\s*)?([\d,]+(?:\.\d+)?)(k)?)?/i,
+    /\bRM\s*([\d,]+(?:\.\d+)?)(k)?(?:\s*(?:–|—|-|to|hingga|sampai)\s*(?:RM\s*)?([\d,]+(?:\.\d+)?)(k)?)?/i,
   );
   const convert = (n?: string, k?: string) =>
     n ? Math.round(Number(n.replaceAll(",", "")) * (k ? 1000 : 1)) : 0;
@@ -465,7 +543,7 @@ export function parse(body: string) {
       ? "Hybrid"
       : /on.site|di pejabat|bekerja di lokasi/i.test(body)
         ? "On-site"
-        : /\bremote (?:job|position|work|role)|fully remote|work from home|dari rumah|^remote\b/i.test(
+        : /\bremote (?:job|position|work|role)|fully remote|work from home|dari rumah|^remote\b|\bwfh\b/i.test(
               body,
             )
           ? "Remote"

@@ -12,7 +12,7 @@ def ready():
     try:
         with urlopen(base + "/openapi.json", timeout=2) as r:
             info = json.load(r)["info"]
-            if info["title"] != "Pursuit" or info["version"] != "1.1.0":
+            if info["title"] != "Pursuit" or info["version"] != "1.2.0":
                 raise SystemExit(
                     "A different version is running on port 8000. Stop it and start again."
                 )

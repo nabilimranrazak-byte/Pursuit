@@ -43,7 +43,7 @@ async def lifespan(app):
             task.cancel()
 
 
-app = FastAPI(title="Pursuit", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="Pursuit", version="1.2.0", lifespan=lifespan)
 app.include_router(personal.router)
 app.add_middleware(GZipMiddleware, minimum_size=2048)
 app.add_middleware(
@@ -138,7 +138,10 @@ def state():
     s["jobs"] = [
         j
         for j in s["jobs"]
-        if j["stage"] or not j.get("expires") or j["expires"] > time.time() * 1000
+        if j["stage"]
+        or j.get("vote")
+        or not j.get("expires")
+        or j["expires"] > time.time() * 1000
     ]
     link_descriptions(s)
     s["catalog"] = BOARDS
@@ -163,8 +166,12 @@ def import_alert(data: dict):
             base64.b64decode(data["encoded"], validate=True),
             policy=email.policy.default,
         )
-        part = message.get_body(preferencelist=("html",))
-        content = part.get_content() if part else ""
+        part = message.get_body(preferencelist=("html", "plain"))
+        content = (
+            part.get_content()
+            if part and provider.alert_subject(message.get("Subject", "")) == "Alert"
+            else ""
+        )
         rows = provider.alert_links(content)
     except Exception:
         raise HTTPException(400, "Could not read this message")
@@ -182,6 +189,13 @@ def change(data: dict):
     with db() as s:
         if "schedule" in data:
             s["schedule"] = data["schedule"] is True
+        if "adaptive" in data:
+            require(
+                isinstance(data["adaptive"], bool),
+                "Expected an adaptive matching switch",
+            )
+            s["adaptive"] = data["adaptive"]
+            agent.changed(s)
         if "profile" in data:
             p = data["profile"]
             require(

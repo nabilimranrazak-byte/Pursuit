@@ -4,6 +4,7 @@ from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 import requests
 from .store import rules, event
+from .urls import url_key
 
 
 def plain(html):
@@ -91,6 +92,13 @@ def recipient(j):
 
 
 def same(a, b):
+    if (a.get("origin") == "Scanner" and not a.get("board")) or (
+        b.get("origin") == "Scanner" and not b.get("board")
+    ):
+        try:
+            return url_key(a["url"]) == url_key(b["url"])
+        except (KeyError, TypeError, ValueError):
+            return False
     if (
         a.get("board")
         and a.get("board") == b.get("board")
@@ -116,6 +124,14 @@ def merge(s, j):
     if not old:
         s["jobs"].insert(0, j)
         return True
+    if old.get("origin") == "Scanner" and old.get("partial") and j.get("board"):
+        # A later employer snapshot supplies stronger evidence for the same URL.
+        old.setdefault("aliases", {})[old["source"]] = old["url"]
+        old.update({k: v for k, v in j.items() if k not in ("id", "stage", "vote")})
+        old.update(partial=False, review=True, email="")
+        old.pop("expires", None)
+        old.pop("similarity", None)
+        return False
     if old.get("board") and old.get("board") == j.get("board"):
         for k in ("checked", "updated", "posted", "city", "title", "work", "external"):
             if k in j:
@@ -162,6 +178,29 @@ def merge(s, j):
 
 
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
+ALERT_QUERIES = {
+    "JobStreet": "{from:e.jobstreet.com from:jobstreet.com from:jobstreet.com.my from:seek.com.au}",
+    "Hiredly": "{from:hiredly.com from:my.hiredly.com}",
+    "MYFutureJobs": "{from:myfuturejobs.gov.my from:myfuturejobs.perkeso.gov.my}",
+    "LinkedIn": "{from:jobs-noreply@linkedin.com from:jobalerts-noreply@linkedin.com}",
+    "Indeed": "{from:jobalert.indeed.com from:match.indeed.com}",
+}
+
+
+def alert_subject(subject: str) -> str:
+    """Separate hiring notices from account and application correspondence."""
+    for category, pattern in (
+        (
+            "Skip",
+            r"application (was |has been )?(successfully )?submitted|jobs you applied for|has closed|save your search|profile is being discovered|verification code|reset password|sign.in code|one.time password|security code|kod pengesahan|permohonan (?:anda )?(?:telah )?(?:dihantar|diterima)|jawatan (?:telah )?ditutup",
+        ),
+        ("Interview", r"interview|schedule a call|temu\s?duga"),
+        ("Rejection", r"unfortunately|not selected|tidak berjaya|tidak terpilih"),
+        ("Follow-up", r"follow.up|next steps|tindakan susulan"),
+    ):
+        if re.search(pattern, subject, re.I):
+            return category
+    return "Alert"
 
 
 def auth():
@@ -178,6 +217,8 @@ def auth():
 
 
 def parts(p):
+    if p.get("filename"):
+        return
     if p.get("mimeType") in ("text/html", "text/plain") and p.get("body", {}).get(
         "data"
     ):
@@ -190,13 +231,7 @@ def alerts(s):
     headers = auth()
     # Give lower-volume providers their own quota, even on busy mailboxes.
     ids = {}
-    queries = {
-        "JobStreet": "{from:e.jobstreet.com from:jobstreet.com from:jobstreet.com.my from:seek.com.au}",
-        "MYFutureJobs": "{from:myfuturejobs.gov.my from:myfuturejobs.perkeso.gov.my}",
-        "LinkedIn": "{from:jobs-noreply@linkedin.com from:jobalerts-noreply@linkedin.com}",
-        "Indeed": "{from:jobalert.indeed.com from:match.indeed.com}",
-        "Job-Alerts label": "label:Job-Alerts",
-    }
+    queries = {**ALERT_QUERIES, "Job-Alerts label": "label:Job-Alerts"}
     stats = {}
     for source, q in queries.items():
         stats[source] = dict(messages=0, checked=0, skipped=0, unparsed=0, links=0)
@@ -223,23 +258,8 @@ def alerts(s):
         subject = meta.get("subject", "Job alert")
         content = "\n".join(parts(mail))
         body = plain(content)
-        category = next(
-            (
-                tag
-                for tag, pat in [
-                    ("Interview", "interview|schedule a call"),
-                    ("Rejection", "unfortunately|not selected"),
-                    ("Follow-up", "follow.up|next steps"),
-                ]
-                if re.search(pat, subject, re.I)
-            ),
-            "Alert",
-        )
-        if re.search(
-            r"application (was |has been )?(successfully )?submitted|jobs you applied for|has closed|save your search|profile is being discovered|verification code|reset password|sign.in code|one.time password|security code",
-            subject,
-            re.I,
-        ):
+        category = alert_subject(subject)
+        if category == "Skip":
             stat["skipped"] += 1
             continue
         listings = alert_links(content) if category == "Alert" else []
@@ -268,8 +288,7 @@ def alerts(s):
         "mail": stats,
         "time": int(time.time() * 1000),
         "counts": {
-            k: len({j["url"] for j in found if j["source"] == k})
-            for k in ("LinkedIn", "Indeed", "JobStreet", "MYFutureJobs")
+            k: len({j["url"] for j in found if j["source"] == k}) for k in ALERT_QUERIES
         },
     }
     return found
@@ -280,7 +299,15 @@ def alert_links(content):
     from urllib.parse import parse_qs
 
     anchors = [
-        (a["href"], a.get_text(" ", strip=True), a.parent.get_text(" ", strip=True))
+        (
+            a["href"],
+            a.get_text(" ", strip=True),
+            (
+                a.parent.get_text(" ", strip=True)
+                if len(a.parent.find_all("a", href=True, limit=2)) == 1
+                else a.get_text(" ", strip=True)
+            ),
+        )
         for a in BeautifulSoup(content, "html.parser").find_all("a", href=True)
     ]
     lines = content.splitlines()
@@ -290,11 +317,7 @@ def alert_links(content):
         m = re.search(r"https://[^\s<>]+", line)
         if m:
             label = line[: m.start()].strip(" :-\t")
-            if (
-                not label
-                and i
-                and m[0].startswith("https://candidates.myfuturejobs.gov.my/")
-            ):
+            if not label and i:
                 previous = lines[i - 1].strip()
                 if 4 < len(previous) <= 120 and not re.search(
                     r"[<>@]|https?:|unsubscribe|login|sign in", previous, re.I
@@ -306,9 +329,23 @@ def alert_links(content):
     for url, title, desc in anchors:
         try:
             host = urlparse(url).hostname or ""
-            if host.endswith(
-                (".jobstreet.com", ".myfuturejobs.gov.my", ".seek.com.au")
-            ) and url.startswith("https://"):
+            wrappers = {
+                "jobstreet.com": "JobStreet",
+                "jobstreet.com.my": "JobStreet",
+                "seek.com.au": "JobStreet",
+                "myfuturejobs.gov.my": "MYFutureJobs",
+                "hiredly.com": "Hiredly",
+                "linkedin.com": "LinkedIn",
+            }
+            platform = next(
+                (v for k, v in wrappers.items() if host == k or host.endswith("." + k)),
+                None,
+            )
+            if (
+                platform
+                and url.startswith("https://")
+                and urlparse(url).username is None
+            ):
                 from .bridge import canonical
 
                 for key, vals in parse_qs(urlparse(url).query).items():
@@ -324,11 +361,7 @@ def alert_links(content):
                         src, clean = canonical(vals[0])
                     except ValueError:
                         continue
-                    if src == (
-                        "MYFutureJobs"
-                        if host.endswith(".myfuturejobs.gov.my")
-                        else "JobStreet"
-                    ):
+                    if src == platform:
                         url = clean
                         host = urlparse(url).hostname
                         break
@@ -360,7 +393,7 @@ def alert_links(content):
                 try:
                     source, url = canonical(url)
                 except ValueError:
-                    if source not in ("Hiredly", "Glassdoor") or not re.fullmatch(
+                    if source != "Glassdoor" or not re.fullmatch(
                         r"/(?:jobs|JobListing)/[\w-]+/?", urlparse(url).path, re.I
                     ):
                         continue

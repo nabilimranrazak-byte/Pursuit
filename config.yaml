@@ -1,0 +1,35 @@
+search:
+  keywords: ["junior software developer", "software engineer", "fresh graduate developer", "web developer", "frontend", "backend"]
+  target_roles: ["Junior Software Developer", "Graduate Software Engineer", "Junior Web Developer", "Junior Frontend Developer", "Junior Backend Developer"]
+  preferred_locations: ["Malaysia", "Kuala Lumpur", "Selangor", "Shah Alam", "Remote"]
+  exclude_terms: ["senior", "lead", "5+ years", "looking for a job", "open to work", "course", "affiliate", "kanan", "ketua", "kursus", "5 tahun ke atas"]
+  min_confidence: 0.7
+
+sources:
+  malaysia:
+    enabled: true
+    directory: private/alerts  # Only .eml files deliberately saved in this folder.
+    gmail: false  # Requires Pursuit's private read-only OAuth connection.
+    providers: [JobStreet, Hiredly, LinkedIn, MYFutureJobs]
+    max_messages: 50
+  # Uses a billable Apify actor only when APIFY_TOKEN is set.
+  threads:
+    enabled: true
+    max_per_keyword: 20
+    extra_keywords: ["pembangun perisian", "jurutera perisian", "pembangun web", "graduan baharu"]
+  rss_feeds:
+    - name: we_work_remotely
+      url: https://weworkremotely.com/categories/remote-programming-jobs.rss
+      enabled: true
+  job_board_api: {enabled: true, provider: arbeitnow, max_results: 30}
+  career_pages:
+    - name: example_careers
+      url: https://example.org/careers
+      item_selector: ".job"
+      title_selector: ".job-title"
+      link_selector: "a[href]"
+      enabled: false
+
+output:
+  csv_path: jobs_found.csv
+  sqlite_path: seen_jobs.db

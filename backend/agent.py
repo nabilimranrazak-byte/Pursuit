@@ -31,10 +31,23 @@ def run(source, force=False):
         p = s["profile"]
         event(s, "Agent · ranking opportunities", 0)
     try:
-        jobs = [j for j in s["jobs"] if not j.get("expires") or j["expires"] > now]
+        jobs = [
+            j
+            for j in s["jobs"]
+            if j.get("stage")
+            or j.get("vote")
+            or not j.get("expires")
+            or j["expires"] > now
+        ]
         matches = (
             rules(
-                agent=True, state=dict(jobs=jobs, profile=p, health=s.get("health", {}))
+                agent=True,
+                state=dict(
+                    jobs=jobs,
+                    profile=p,
+                    health=s.get("health", {}),
+                    adaptive=s.get("adaptive", True),
+                ),
             )
             if p["resume"].strip() and p["role"].strip()
             else []

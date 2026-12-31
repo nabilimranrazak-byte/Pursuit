@@ -26,8 +26,8 @@ flowchart LR
 |---|---|---|
 | GET | /api/state | Returns profile, jobs, inbox and activity. No OAuth tokens or delivery ledger. |
 | GET | /api/progress | Returns the current scan step, total and source. |
-| POST | /api/import-alert | Supply encoded base64 HTML email in an `encoded` field. Only recognized HTTPS job links are retained. |
-| POST | /api/change | Send a complete profile, add a job or update rows by id. Allowed row changes are stage index, feedback vote and version append. Returns state. |
+| POST | /api/import-alert | Supply a base64 HTML or plain-text email in an `encoded` field. Only recognized HTTPS job links are retained. |
+| POST | /api/change | Send a complete profile, add a job or update rows by id. Allowed row changes are stage index, feedback vote and version append. Set the top-level boolean `adaptive` to enable or disable history-based ranking. Existing workspaces default to enabled. Returns state. |
 | POST | /api/scan | Empty object triggers configured providers, semantic matching and saved automation rules. Inspect events for partial failures. |
 | POST | /api/tailor | Job id selects a listing. Returns reordered master lines. |
 | POST | /api/coach | Question and answer yield feedback text. |

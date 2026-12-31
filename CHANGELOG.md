@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 · Malaysia discovery and adaptive matching
+
+- Scan saved JobStreet, Hiredly, LinkedIn and MYFutureJobs alerts alongside Threads, RSS, Arbeitnow and configured career pages. Read-only Gmail is optional.
+- Recognize Malay and English role names, mixed-language hiring phrases, graduate opportunities and closed ads. Keep listing text for verification.
+- Export new matches to CSV and Discord with SQLite deduplication and delivery retries. Send leads to private review with `--pursuit`.
+- Learn from saved roles, fit votes and application stages locally. Inspect score adjustments in Job Explorer or turn them off in Settings.
+- Preserve existing profiles and the application submission lock.
+
 ## 1.1.0 · Personal UAT
 
 - Expanded Malaysia discovery to 53 employers across Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Breezy HR, Personio and Teamtailor.
