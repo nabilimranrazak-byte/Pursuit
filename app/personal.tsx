@@ -677,6 +677,18 @@ export function Connections({
         senders and Job-Alerts labeled mail. Save a search on{" "}
         <a href="https://my.jobstreet.com/" target="_blank" rel="noreferrer">
           JobStreet
+        </a>
+        ,{" "}
+        <a href="https://my.hiredly.com/" target="_blank" rel="noreferrer">
+          Hiredly
+        </a>{" "}
+        or{" "}
+        <a
+          href="https://www.linkedin.com/jobs/"
+          target="_blank"
+          rel="noreferrer"
+        >
+          LinkedIn
         </a>{" "}
         and check matching notifications in{" "}
         <a

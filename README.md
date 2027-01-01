@@ -1,8 +1,8 @@
 # Pursuit
 
-![Version](https://img.shields.io/badge/version-1.1.0-8258ed) [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2563eb)](.github/workflows/ci.yml) ![Local first](https://img.shields.io/badge/inference-Ollama-17a283)
+![Version](https://img.shields.io/badge/version-1.2.0-8258ed) [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2563eb)](.github/workflows/ci.yml) ![Local first](https://img.shields.io/badge/inference-Ollama-17a283)
 
-[Try the demo](#try-the-demo) · [Run the agent locally](#run-privately) · [Test the workflow](docs/UAT.md)
+[Try the demo](#try-the-demo) · [Run the agent locally](#run-privately) · [Scan for leads](#scan-for-leads) · [Test the workflow](docs/UAT.md)
 
 **Find a role, inspect the match and prepare an application with evidence from your own résumé.** Pursuit is a single-user career dashboard for Malaysia. It ships with a browser-only portfolio demo and a private FastAPI service.
 
@@ -12,7 +12,7 @@
 
 ## How the review agent works
 
-1. A scheduled scan collects vacancies from employer feeds and optional Gmail alerts. The source catalogue includes 53 employers across nine recruitment platforms.
+1. A scheduled scan collects vacancies from employer feeds and optional Gmail alerts. The source catalogue includes 53 employers across nine recruitment platforms. An optional scanner adds social posts, job boards and saved Malaysian alerts.
 2. Shared TypeScript rules rank opportunities and flag missing information. A failed feed keeps its last snapshot and stays out of the next shortlist.
 3. The agent queues up to 15 roles and prepares résumé drafts from existing statements within a daily budget. Review the evidence, dismiss a role or move a draft to **Prepared**. Submissions are disabled.
 
@@ -75,13 +75,38 @@ With Python 3.11 and Node 22 installed, run **Install or Update Pursuit.cmd** to
 
 For optional native sync, enable Gmail API, add your Google account as a test user and create Desktop app credentials. In Settings → Connections & alerts, choose the downloaded JSON, connect and grant read-only access. Return to Pursuit, refresh and select Sync Gmail now. The scope covers your mailbox. Pursuit queries up to 100 messages per search from the last 30 days, with separate searches for JobStreet, MYFutureJobs and other known alert senders or the **Job-Alerts** label. Disconnect removes the local token. Revoke consent with Google separately. Environment credentials, if configured, remain independent.
 
-Job Explorer also accepts HTML .eml alerts under 4 MB without Gmail access. Job alert extraction recognizes direct links from LinkedIn, Indeed, MYFutureJobs, JobStreet, Hiredly and Glassdoor. Redirects and unfamiliar templates can leave messages in Inbox without creating a vacancy. Paste the full listing for accurate scoring. Alert snippets require manual review. Restricted platforms use the original listing link.
+Job Explorer also accepts HTML and plain-text .eml alerts under 4 MB without Gmail access. Job alert extraction recognizes direct links from LinkedIn, Indeed, MYFutureJobs, JobStreet, Hiredly and Glassdoor. Redirects and unfamiliar templates can leave messages in Inbox without creating a vacancy. Paste the full listing for accurate scoring. Alert snippets require manual review. Restricted platforms use the original listing link.
 
-**Application delivery is disabled throughout v1.1 UAT.** Use the original listing to apply yourself.
+**Application delivery is disabled throughout v1.2 UAT.** Use the original listing to apply yourself.
+
+## Scan for leads
+
+The optional Python scanner brings Threads, RSS/Atom, Arbeitnow and permitted career pages into **Job Explorer → Scanner leads**. Run it separately from the dashboard's employer and Gmail scan. Use Python 3.11 from the repository root.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py --dry-run
+```
+
+The offline preview prints seven sample Discord embeds using synthetic jobs and decisions. It needs no keys, database or running dashboard. For a live scan, copy the scanner settings from [.env.example](.env.example) into a private `.env` and edit [config.yaml](config.yaml). Set `OPENAI_API_KEY` for classification, `APIFY_TOKEN` for Threads and `DISCORD_WEBHOOK_URL` for alerts. Review potential provider costs first.
+
+For **Malaysian discovery**, save alert emails from JobStreet, Hiredly, LinkedIn and MYFutureJobs as `.eml` files under `private/alerts/`. Run `python main.py --source malaysia --dry-run` for examples and `python main.py --source malaysia --csv-only --pursuit` for real alerts. [Read-only Gmail polling](docs/SCANNER.md#malaysian-job-alerts) is off by default. Pursuit uses alerts you receive and never signs in to job boards.
+
+```sh
+# With the virtual environment active
+python main.py --source rss --csv-only
+python main.py --pursuit
+```
+
+The first command writes new matches to `jobs_found.csv`. The second adds Discord and the private workspace for **new** matches. Use `--pursuit` on your first live run if you want those leads in Job Explorer. That option requires the private workspace dependencies and Node 22. The scanner never submits applications.
+
+To add a feed, append a unique name, public URL and `enabled: true` to `sources.rss_feeds`. To scan every six hours, schedule the virtual environment's Python executable with the full path to `main.py` and your chosen flags. See the [scanner guide](docs/SCANNER.md) for local model settings, new providers, Task Scheduler, cron and delivery retries.
 
 ## What is measured
 
-- Matching combines skills, reported experience, education, salary, location and career alignment. Unknown factors contribute a neutral 50. Role or company feedback changes the score by up to nine points. A high score can still require review.
+- Matching combines skills, reported experience, education, salary, location and career alignment. Unknown factors contribute a neutral 50. Malay and English role names share a [dictionary](lib/roles.json). Try searching for “Software Engineer” to find “Jurutera Perisian”.
+- **Adaptive matching** uses other roles you saved, prepared or applied for, their outcomes and your fit votes. The same rules run in Job Explorer and Autopilot. A similar title gets the strongest weight. Two shared skills or a known employer get less. A poor-fit vote outweighs an employer rejection. Job details show the base score and up to three reasons for an adjustment of at most nine points. Switch adaptive matching off in Settings to use base scores without deleting history. Explicit dismissals still suppress recommendations. Eligibility and review checks stay in force.
 - Salary views use advertised minimums and observed ranges. The map is a schematic of selected Malaysian cities. Commute matching requires an explicit duration. The skill simulator checks remaining known gaps and constraints.
 - Tailoring selects and reorders existing lines. Verification checks membership in the master document. It cannot independently establish truth or preserve context across arbitrary line breaks. Preview before use. PDF export uses the browser print dialog.
 - Application statistics reflect tracked stages. Employer briefs come from listing text. Interview feedback and assistant answers may be inaccurate. Assistant actions are limited to explicit controls.
@@ -92,7 +117,8 @@ Job Explorer also accepts HTML .eml alerts under 4 MB without Gmail access. Job 
 ```sh
 npm run check
 node --import tsx tests/eval.ts
-python -m pip install httpx
+python -m pip install -r backend/requirements.txt -r requirements.txt httpx
+python main.py --dry-run
 python -m unittest discover -s tests -v
 npm run build
 npm test
@@ -106,4 +132,4 @@ The regression fixture checks seven labeled postings for salary extraction, elig
 
 ## Roadmap
 
-The [1.1 UAT release](CHANGELOG.md) focuses on local single-user workflows. Further work includes broader multilingual extraction benchmarks, work-history grouping, consent-based live Gmail verification and a hosted deployment security review. See [contributing](CONTRIBUTING.md).
+The [1.2 UAT release](CHANGELOG.md) focuses on local single-user workflows. Further work includes broader multilingual extraction benchmarks, work-history grouping, consent-based live Gmail verification and a hosted deployment security review. See [contributing](CONTRIBUTING.md).

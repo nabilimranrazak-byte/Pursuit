@@ -1,5 +1,6 @@
 import {
-  has,
+  titleMatches,
+  learnPreferences,
   initial,
   match,
   parse,
@@ -11,8 +12,12 @@ import {
 import { readFileSync } from "node:fs";
 const input = JSON.parse(readFileSync(0, "utf8"));
 const state: State = input.state || initial();
-const votes = state.jobs.filter((j) => j.vote || j.stage >= 4);
-const get = (j: Job) => match(j, state.profile, votes);
+const preferences = learnPreferences(
+  state.jobs,
+  state.profile,
+  state.adaptive !== false,
+);
+const get = (j: Job) => match(j, state.profile, preferences);
 function shortlist() {
   const p = state.profile;
   const hard = [
@@ -37,16 +42,16 @@ function shortlist() {
         !j.versions?.length &&
         !state.health?.[j.board || ""]?.error &&
         (p.years >= 3 ||
-          !/\b(senior|lead|manager|director|staff|principal|head of|sr|intern|internship)\b/i.test(
+          !/\b(senior|lead|manager|director|staff|principal|head of|sr|intern|internship|kanan|ketua|pengurus|pengarah|latihan industri)\b/i.test(
             j.title,
           ) ||
           role.some(
             (k) =>
-              /\b(senior|lead|manager|director|staff|principal|head of|sr|intern|internship)\b/i.test(
+              /\b(senior|lead|manager|director|staff|principal|head of|sr|intern|internship|kanan|ketua|pengurus|pengarah|latihan industri)\b/i.test(
                 k,
-              ) && has(j.title, k),
+              ) && titleMatches(j.title, k),
           )) &&
-        role.some((k) => has(j.title, k)) &&
+        role.some((k) => titleMatches(j.title, k)) &&
         (!j.pay || Math.max(j.high, j.pay) >= p.salary),
     )
     .map(get)
@@ -90,6 +95,7 @@ const output = input.agent
             return {
               id: j.id,
               score: m.score,
+              preference: m.preference,
               blocks: m.blocks,
               draft: tailor(m, state.profile),
               verified: verified(j.versions?.at(-1) || "", state.profile),

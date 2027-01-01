@@ -68,6 +68,29 @@ class ReviewAgent(unittest.TestCase):
             self.assertFalse(agent.run("Workspace", True))
             send.assert_not_called()
 
+    def test_adaptive_bilingual_shortlist_and_opt_out(self):
+        with store.db() as state:
+            target = dict(
+                state["jobs"][0], title="Penganalisis Data", id="target", time=10
+            )
+            other = dict(target, title="Software Engineer", id="other", time=11)
+            prior = dict(target, title="Data Analyst", id="applied", stage=3)
+            risky = dict(target, id="risk", body="Python SQL. Bayaran pendahuluan.")
+            senior = dict(target, id="senior", title="Penganalisis Data Kanan")
+            state["jobs"] = [target, other, prior, risky, senior]
+        self.assertEqual(
+            [j["id"] for j in self.command("start")["items"]], ["target", "other"]
+        )
+        result = self.api.post("/api/change", json={"adaptive": False})
+        self.assertIs(result.json()["adaptive"], False)
+        self.assertEqual(
+            [j["id"] for j in self.command("rank")["items"]], ["other", "target"]
+        )
+        self.assertEqual(
+            self.api.post("/api/change", json={"adaptive": "yes"}).status_code, 409
+        )
+        self.assertEqual(store.snapshot()["jobs"][2]["stage"], 3)
+
     def test_pending_and_verification(self):
         with store.db() as s:
             s["agent"] = {"enabled": True}

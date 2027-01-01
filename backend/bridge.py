@@ -10,16 +10,27 @@ from pathlib import Path
 from .store import ROOT, db, event, rules
 from .providers import vacancy
 
-SOURCES = ("LinkedIn", "Indeed", "JobStreet", "MYFutureJobs")
+SOURCES = ("LinkedIn", "Indeed", "JobStreet", "MYFutureJobs", "Hiredly")
 BATCH = ROOT / "private" / "gmail-batch.json"
 
 
 def canonical(raw):
+    if not isinstance(raw, str) or re.search(r"[\x00-\x20\\]", raw):
+        raise ValueError("Malformed listing link")
     u = urlsplit(raw)
-    if u.scheme != "https" or not u.hostname or u.username or u.password:
+    if (
+        u.scheme != "https"
+        or not u.hostname
+        or u.username is not None
+        or u.port not in (None, 443)
+    ):
         raise ValueError("Not a job URL")
     host = u.hostname
     path = u.path
+    if host in ("hiredly.com", "www.hiredly.com", "my.hiredly.com"):
+        m = re.fullmatch(r"/jobs/([a-zA-Z0-9_-]{3,220})/?", path)
+        if m and m[1].lower() not in {"search", "login", "unsubscribe"}:
+            return "Hiredly", "https://my.hiredly.com/jobs/" + m[1]
     if host in ("linkedin.com", "www.linkedin.com", "my.linkedin.com"):
         m = re.fullmatch(r"/(?:comm/)?jobs/view/(?:[\w-]+-)?(\d{6,18})/?", path)
         if m:

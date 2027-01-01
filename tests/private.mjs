@@ -1,9 +1,10 @@
 import { chromium } from "playwright";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
+const home = mkdtempSync(join(tmpdir(), "pursuit-"));
 const server = spawn(
   "python",
   [
@@ -21,7 +22,7 @@ const server = spawn(
       DATABASE_URL: "",
       GOOGLE_REFRESH_TOKEN: "",
       ENABLE_EMAIL: "no",
-      PURSUIT_HOME: mkdtempSync(join(tmpdir(), "pursuit-")),
+      PURSUIT_HOME: home,
     },
     stdio: "inherit",
   },
@@ -149,6 +150,60 @@ try {
   assert(await page.getByRole("button", { name: "DOCX" }).isDisabled());
   console.log("Document exports, review, verification and persistence passed.");
   console.log("Private build saved and reloaded a job in isolated SQLite");
+  execFileSync(
+    "python",
+    [
+      "-c",
+      `from main import examples, simulated
+from discovery import publish
+from storage import Match
+from dataclasses import replace
+post = next(iter(examples("threads")))
+malay = replace(next(iter(examples("LinkedIn"))), title="Pembangun Frontend", raw_text="Jawatan kosong. Graduan baharu dialu-alukan.")
+assert publish([Match(1, post, simulated(post)),Match(2,malay,simulated(malay))]) == 2`,
+    ],
+    { env: { ...process.env, DATABASE_URL: "", PURSUIT_HOME: home } },
+  );
+  await page.reload();
+  await click("Scanner leads · 2");
+  assert.equal(
+    await page.getByLabel("Source", { exact: true }).inputValue(),
+    "Scanner",
+  );
+  await page
+    .getByText("Junior Software Developer", { exact: true })
+    .first()
+    .click();
+  await page.getByText("Scanner lead · 94% confidence").first().waitFor();
+  assert.equal(await page.getByText(/Gmail alert · partial/).count(), 0);
+  await click("Complete listing");
+  assert.equal(
+    await page.locator('select[name="source"]').inputValue(),
+    "threads",
+  );
+  assert.equal(
+    await page.locator('input[name="url"]').inputValue(),
+    "https://example.org/jobs/threads",
+  );
+  console.log("Scanner import, filter, evidence and completion form passed.");
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Search jobs").fill("Frontend Developer");
+  await page.getByText("Pembangun Frontend", { exact: true }).first().click();
+  await page.getByText(/Feedback adjustment \+2 points/).waitFor();
+  await page.getByText("What influenced this score?").click();
+  await page.getByText(/Prepared · similar title/).waitFor();
+  await page.keyboard.press("Escape");
+  await click("Settings");
+  await page.getByLabel("Adaptive matching").click();
+  await page.getByText("Adaptive matching updated", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Adaptive matching").isChecked(), false);
+  await page.reload();
+  await click("Scanner leads · 2");
+  await page.getByText("Pembangun Frontend", { exact: true }).first().click();
+  await page.getByText(/Adaptive matching is off/).waitFor();
+  console.log(
+    "Bilingual search, ranking explanation and persistent opt-out passed.",
+  );
 } finally {
   await b?.close();
   server.kill();

@@ -1,4 +1,11 @@
-# Pursuit 1.1 · UAT
+# Pursuit 1.2 · UAT
+
+## Discovery and feedback
+
+1. Run `python main.py --source malaysia --dry-run`. Expect one preview for each of four boards and zero writes or notifications.
+2. Import a synthetic alert for “Jurutera Perisian Junior” and look it up as “Software Engineer”. Verify the original link and partial listing warning.
+3. Save a different role with the same title. Check the score adjustment and its explanation. Unsaving removes that signal. Marking a role as a poor fit should lower the score for similar roles.
+4. Turn off adaptive matching, reload, and check that scores revert while application history and the submission lock remain intact.
 
 Open [the private workspace](http://127.0.0.1:8000). Port 4173 is the fictional demo. Follow the [installation guide](../README.md#run-privately) first. On Windows, double-click **Start Pursuit.cmd** after installation. The launcher uses the existing build, keeps delivery disabled and listens only on this computer.
 

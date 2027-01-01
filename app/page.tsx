@@ -52,6 +52,8 @@ import {
   Profile,
   State,
   match,
+  learnPreferences,
+  roleText,
   stages,
   ago,
   salary,
@@ -172,6 +174,7 @@ export default function App() {
     [ids, compare] = useState<string[]>([]),
     [toast, msg] = useState(""),
     [busy, run] = useState(false),
+    [pendingAdaptive, setPendingAdaptive] = useState<boolean | null>(null),
     [cmd, command] = useState(""),
     [column, col] = useState(-1),
     [profile, edit] = useState<Profile>(state.profile);
@@ -228,17 +231,21 @@ export default function App() {
   }, []);
   const { profile: p, jobs, events, inbox } = state;
   const ranked = useMemo(() => {
-    let votes = jobs.filter((j) => j.vote || j.stage >= 4);
+    const preferences = learnPreferences(jobs, p, state.adaptive !== false);
     return jobs
-      .map((j) => match(j, p, votes))
+      .map((j) => match(j, p, preferences))
       .sort(
         (a, b) =>
           (a.personalized ? b.score - a.score : 0) ||
           (b.posted || b.time) - (a.posted || a.time),
       );
-  }, [jobs, p]);
+  }, [jobs, p, state.adaptive]);
   const active = ranked.filter((j) => !expired(j)),
     current = ranked.find((j) => j.id === id) || active[0] || ranked[0];
+  const scannerCount = active.filter((j) => j.origin === "Scanner").length;
+  const availableSources = Array.from(
+    new Set([...sources, ...jobs.map((j) => j.source)]),
+  );
   function go(i: number) {
     setPage(i);
     show("");
@@ -265,6 +272,7 @@ export default function App() {
   async function change(
     data: {
       schedule?: boolean;
+      adaptive?: boolean;
       profile?: Profile;
       rows?: Partial<Job>[];
       add?: Job;
@@ -285,6 +293,7 @@ export default function App() {
     const s = ref.current;
     let next = {
       ...s,
+      adaptive: data.adaptive ?? s.adaptive,
       profile: data.profile || s.profile,
       jobs: data.add
         ? [data.add, ...s.jobs]
@@ -459,7 +468,18 @@ export default function App() {
             against the alert before using it.
           </p>
         )}
-        {j.partial && !j.evidenceUrl && (
+        {j.partial && j.discovery && (
+          <div className="warn">
+            <b>
+              Scanner lead · {Math.round(j.discovery.confidence * 100)}%
+              confidence
+            </b>
+            <p>{j.discovery.summary}</p>
+            This estimates whether the post fits your search. Verify the
+            employer and location in the original listing before completing it.
+          </div>
+        )}
+        {j.partial && !j.discovery && !j.evidenceUrl && (
           <div className="warn">
             Gmail alert · partial listing. Check the original post and add its
             full description before relying on the match. Automatic applications
@@ -542,10 +562,29 @@ export default function App() {
             </div>
             <p>
               Target · {p.role || "Set in Settings"} · Unknown factors receive
-              50%. Feedback and same-title outcomes ·{" "}
-              {j.preference > 0 ? "+" : ""}
-              {j.preference} points.
+              50%. Base score {j.baseScore}%.{" "}
+              {state.adaptive === false
+                ? "Adaptive matching is off."
+                : "Feedback adjustment " +
+                  (j.preference > 0 ? "+" : "") +
+                  j.preference +
+                  " points."}
             </p>
+            {!!j.reasons.length && (
+              <details>
+                <summary>What influenced this score?</summary>
+                <p>
+                  Up to three signals from other listings. The combined
+                  adjustment is capped at nine points in either direction.
+                </p>
+                {j.reasons.map((r, i) => (
+                  <p key={i}>
+                    {r.reason} · {r.points > 0 ? "+" : ""}
+                    {r.points}
+                  </p>
+                ))}
+              </details>
+            )}
             {j.need.map((k) => (
               <p key={k}>
                 <b>{k}</b> ·{" "}
@@ -607,14 +646,18 @@ export default function App() {
   ).length;
   let list = active.filter(
     (j) =>
-      (page !== 2 || (personalized && j.score >= p.min)) &&
-      (!focus || tracks[focus]?.[0].test(j.title)) &&
+      (page !== 2 || (personalized && j.vote >= 0 && j.score >= p.min)) &&
+      (!focus || tracks[focus]?.[0].test(roleText(j.title))) &&
       (!entry ||
         ((/intern|trainee|graduate|fresh|associate|junior|entry.level|pelatih|graduan/i.test(
           j.title,
         ) ||
-          /fresh graduates? (are )?(welcome|encouraged)/i.test(j.body)) &&
-          !/senior|manager|director|lead |principal/i.test(j.title))) &&
+          /fresh graduates? (are )?(welcome|encouraged)|graduan (baharu|baru)|tanpa pengalaman|lepasan universiti/i.test(
+            j.body,
+          )) &&
+          !/\b(senior|manager|director|lead|principal|kanan|ketua|pengurus|pengarah)\b/i.test(
+            j.title,
+          ))) &&
       (!area ||
         (area === "Klang Valley"
           ? /kuala lumpur|petaling|selangor|cyberjaya|puchong|subang|shah alam|putrajaya|damansara|bangsar|klang|cheras|kajang/i.test(
@@ -628,12 +671,12 @@ export default function App() {
       (!filter || j.source === filter || j.origin === filter) &&
       (!work || work === j.work) &&
       j.pay >= minimum &&
-      q
+      roleText(q)
         .trim()
         .toLowerCase()
         .split(/\s+/)
         .every((term) =>
-          [j.title, j.company, j.city, j.body]
+          [j.title, roleText(j.title), j.company, j.city, j.body]
             .join(" ")
             .toLowerCase()
             .includes(term),
@@ -940,6 +983,17 @@ export default function App() {
                   {active.filter((j) => j.origin === "Gmail").length}
                 </button>
               )}
+              {scannerCount > 0 && (
+                <button
+                  className="link"
+                  onClick={() => {
+                    go(1);
+                    source("Scanner");
+                  }}
+                >
+                  Scanner leads · {scannerCount}
+                </button>
+              )}
               <span>
                 {busy
                   ? progress || "Checking sources…"
@@ -1031,7 +1085,10 @@ export default function App() {
                   {(state.gmailSync || state.nativeSync) && (
                     <option value="Gmail">Gmail alerts</option>
                   )}
-                  {sources.map((x) => (
+                  {scannerCount > 0 && (
+                    <option value="Scanner">Scanner leads</option>
+                  )}
+                  {availableSources.map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </select>
@@ -1262,6 +1319,31 @@ export default function App() {
                       />
                     </label>
                     <Onboard profile={profile} jobs={active} set={edit} />
+                    <label>
+                      <input
+                        type="checkbox"
+                        disabled={pendingAdaptive !== null}
+                        checked={pendingAdaptive ?? state.adaptive !== false}
+                        onChange={async (e) => {
+                          const adaptive = e.target.checked;
+                          setPendingAdaptive(adaptive);
+                          try {
+                            await change(
+                              { adaptive },
+                              "Adaptive matching updated",
+                            );
+                          } finally {
+                            setPendingAdaptive(null);
+                          }
+                        }}
+                      />{" "}
+                      Adaptive matching
+                    </label>
+                    <p>
+                      Use saves, applications, outcomes and fit votes to rank
+                      similar jobs locally. Switch this off to keep your history
+                      and use the base score.
+                    </p>
                     {settings(
                       "skills",
                       "Additional skill vocabulary, comma separated",
@@ -1739,9 +1821,10 @@ export default function App() {
                     )}{" "}
                     Counts include only Gmail jobs.
                   </p>
-                  {Object.keys(
-                    state.gmailSync?.counts || state.nativeSync?.counts || {},
-                  ).map((k) => {
+                  {Object.keys({
+                    ...state.gmailSync?.counts,
+                    ...state.nativeSync?.counts,
+                  }).map((k) => {
                     const n = active.filter(
                       (j) => j.origin === "Gmail" && j.source === k,
                     ).length;
@@ -1770,8 +1853,8 @@ export default function App() {
                     ? "Native Gmail OAuth not configured"
                     : "Gmail disconnected"}{" "}
                 · LinkedIn, Indeed, MYFutureJobs, JobStreet, Hiredly and
-                Glassdoor use labeled email alerts or pasted descriptions. These
-                are separate from the employer feeds.
+                Glassdoor use email alerts or pasted descriptions. These are
+                separate from the employer feeds.
               </p>
               <div className="actions">
                 <button className="btn" onClick={() => go(11)}>
@@ -2009,7 +2092,7 @@ export default function App() {
                   modal === "Complete listing" ? current.source : "Manual"
                 }
               >
-                {sources.map((x) => (
+                {availableSources.map((x) => (
                   <option key={x}>{x}</option>
                 ))}
               </select>
